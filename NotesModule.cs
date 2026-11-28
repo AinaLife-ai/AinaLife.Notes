@@ -170,13 +170,25 @@ public class NotesModule(
     {
         lock (stateLock)
         {
-            State = storageSystem.GetObject<NotesState>(GetStatePath(), new NotesState()) ?? new NotesState();
+            // 5.0.0 改为按角色 StorageKey 隔离存储；从 4.x 升级时自动迁移旧的全局 Notes/state。
+            NotesState? loaded = storageSystem.GetObject<NotesState>(GetStatePath());
+            if (loaded == null)
+            {
+                loaded = storageSystem.GetObject<NotesState>("Notes/state");
+                if (loaded != null)
+                    State = loaded;
+            }
+            State = loaded ?? new NotesState();
 
             if (State.NextAutoTime == default && State.LastAutoTime != default)
             {
                 double fallbackHours = Configuration.AutoIntervalMaxHours > 0 ? Configuration.AutoIntervalMaxHours : 3;
                 State.NextAutoTime = State.LastAutoTime.AddHours(fallbackHours);
             }
+
+            // 刚从旧路径迁移过来的状态立即写回新路径，后续启动直接命中新路径。
+            if (loaded != null && storageSystem.GetObject<NotesState>(GetStatePath()) == null)
+                SaveStateLocked();
         }
 
         XmlHandler xmlHandler = new(this)
